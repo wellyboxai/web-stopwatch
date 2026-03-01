@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Stopwatch</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      font-family: 'SF Mono', 'Fira Code', 'Cascadia Code', monospace;
+      background: #0a0a0a;
+      color: #e0e0e0;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+
+    .timer-display {
+      font-size: clamp(3rem, 12vw, 7rem);
+      font-weight: 300;
+      letter-spacing: 0.05em;
+      color: #ffffff;
+      margin-bottom: 40px;
+      text-align: center;
+    }
+
+    .timer-display .ms {
+      font-size: 0.5em;
+      color: #888;
+    }
+
+    .controls {
+      display: flex;
+      gap: 16px;
+      margin-bottom: 40px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    button {
+      font-family: inherit;
+      font-size: 1rem;
+      font-weight: 500;
+      padding: 14px 32px;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      min-width: 100px;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+    }
+
+    button:active { transform: scale(0.96); }
+
+    #startStop {
+      background: #22c55e;
+      color: #000;
+    }
+    #startStop:hover { background: #16a34a; }
+    #startStop.running {
+      background: #ef4444;
+      color: #fff;
+    }
+    #startStop.running:hover { background: #dc2626; }
+
+    #lap {
+      background: #333;
+      color: #e0e0e0;
+    }
+    #lap:hover { background: #444; }
+    #lap:disabled {
+      opacity: 0.3;
+      cursor: default;
+    }
+    #lap:disabled:hover { background: #333; }
+
+    #reset {
+      background: #333;
+      color: #e0e0e0;
+    }
+    #reset:hover { background: #444; }
+    #reset:disabled {
+      opacity: 0.3;
+      cursor: default;
+    }
+    #reset:disabled:hover { background: #333; }
+
+    .laps-container {
+      width: 100%;
+      max-width: 500px;
+    }
+
+    .laps-header {
+      display: flex;
+      justify-content: space-between;
+      padding: 8px 16px;
+      color: #666;
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.15em;
+      border-bottom: 1px solid #222;
+    }
+
+    .laps-list {
+      max-height: 300px;
+      overflow-y: auto;
+    }
+
+    .laps-list::-webkit-scrollbar { width: 4px; }
+    .laps-list::-webkit-scrollbar-track { background: transparent; }
+    .laps-list::-webkit-scrollbar-thumb { background: #333; border-radius: 2px; }
+
+    .lap-row {
+      display: flex;
+      justify-content: space-between;
+      padding: 10px 16px;
+      border-bottom: 1px solid #1a1a1a;
+      font-size: 0.9rem;
+      animation: fadeIn 0.2s ease;
+    }
+
+    .lap-row .lap-num { color: #666; min-width: 60px; }
+    .lap-row .lap-split { color: #22c55e; }
+    .lap-row .lap-total { color: #888; }
+
+    .lap-row.best .lap-split { color: #22c55e; font-weight: 600; }
+    .lap-row.worst .lap-split { color: #ef4444; font-weight: 600; }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(-4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    @media (max-width: 480px) {
+      button { padding: 16px 24px; min-width: 80px; }
+      .controls { gap: 10px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="timer-display" id="display">00:00:00<span class="ms">.000</span></div>
+
+  <div class="controls">
+    <button id="startStop">Start</button>
+    <button id="lap" disabled>Lap</button>
+    <button id="reset" disabled>Reset</button>
+  </div>
+
+  <div class="laps-container">
+    <div class="laps-header" id="lapsHeader" style="display:none">
+      <span>Lap</span>
+      <span>Split</span>
+      <span>Total</span>
+    </div>
+    <div class="laps-list" id="lapsList"></div>
+  </div>
+
+  <script>
+    let startTime = 0;
+    let elapsed = 0;
+    let running = false;
+    let animFrame = null;
+    let laps = [];
+    let lastLapTime = 0;
+
+    const display = document.getElementById('display');
+    const startStopBtn = document.getElementById('startStop');
+    const lapBtn = document.getElementById('lap');
+    const resetBtn = document.getElementById('reset');
+    const lapsList = document.getElementById('lapsList');
+    const lapsHeader = document.getElementById('lapsHeader');
+
+    function formatTime(ms) {
+      const h = Math.floor(ms / 3600000);
+      const m = Math.floor((ms % 3600000) / 60000);
+      const s = Math.floor((ms % 60000) / 1000);
+      const millis = ms % 1000;
+
+      const hStr = String(h).padStart(2, '0');
+      const mStr = String(m).padStart(2, '0');
+      const sStr = String(s).padStart(2, '0');
+      const msStr = String(millis).padStart(3, '0');
+
+      return `${hStr}:${mStr}:${sStr}<span class="ms">.${msStr}</span>`;
+    }
+
+    function update() {
+      elapsed = Date.now() - startTime;
+      display.innerHTML = formatTime(elapsed);
+      animFrame = requestAnimationFrame(update);
+    }
+
+    function start() {
+      startTime = Date.now() - elapsed;
+      running = true;
+      startStopBtn.textContent = 'Stop';
+      startStopBtn.classList.add('running');
+      lapBtn.disabled = false;
+      resetBtn.disabled = true;
+      update();
+    }
+
+    function stop() {
+      running = false;
+      cancelAnimationFrame(animFrame);
+      startStopBtn.textContent = 'Start';
+      startStopBtn.classList.remove('running');
+      lapBtn.disabled = true;
+      resetBtn.disabled = false;
+    }
+
+    function reset() {
+      elapsed = 0;
+      lastLapTime = 0;
+      laps = [];
+      display.innerHTML = formatTime(0);
+      lapsList.innerHTML = '';
+      lapsHeader.style.display = 'none';
+      resetBtn.disabled = true;
+    }
+
+    function recordLap() {
+      const split = elapsed - lastLapTime;
+      lastLapTime = elapsed;
+      laps.unshift({ num: laps.length + 1, split, total: elapsed });
+
+      renderLaps();
+    }
+
+    function renderLaps() {
+      if (laps.length === 0) {
+        lapsHeader.style.display = 'none';
+        lapsList.innerHTML = '';
+        return;
+      }
+
+      lapsHeader.style.display = 'flex';
+
+      let bestIdx = 0, worstIdx = 0;
+      laps.forEach((lap, i) => {
+        if (lap.split < laps[bestIdx].split) bestIdx = i;
+        if (lap.split > laps[worstIdx].split) worstIdx = i;
+      });
+
+      lapsList.innerHTML = laps.map((lap, i) => {
+        let cls = 'lap-row';
+        if (laps.length > 1) {
+          if (i === bestIdx) cls += ' best';
+          if (i === worstIdx) cls += ' worst';
+        }
+        return `<div class="${cls}">
+          <span class="lap-num">Lap ${lap.num}</span>
+          <span class="lap-split">${formatTime(lap.split).replace(/<[^>]*>/g, '')}</span>
+          <span class="lap-total">${formatTime(lap.total).replace(/<[^>]*>/g, '')}</span>
+        </div>`;
+      }).join('');
+    }
+
+    startStopBtn.addEventListener('click', () => running ? stop() : start());
+    lapBtn.addEventListener('click', recordLap);
+    resetBtn.addEventListener('click', reset);
+  </script>
+</body>
+</html>
